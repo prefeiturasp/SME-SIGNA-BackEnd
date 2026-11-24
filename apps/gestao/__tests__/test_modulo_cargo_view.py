@@ -12,6 +12,7 @@ from apps.gestao.models.cargo_base import CargoBase
 from apps.gestao.models.modulo_cargo import ModuloFaixa, ModuloTipoUe
 from apps.gestao.services.cargo_base_service import CargoBaseService
 from apps.gestao.services.modulo_cargo_service import ModuloCargoService
+from apps.unidades.constants.utils import TIPOS_UE_DESIGNACAO
 
 User = get_user_model()
 
@@ -448,10 +449,11 @@ def test_tipos_de_ue_em_ordem_alfabetica(auth_client):
     response = auth_client.get(reverse("gestao:tipos-unidade-educacional"))
 
     assert response.status_code == 200
-    assert len(response.data) == 19
+    assert len(response.data) == len(TIPOS_UE_DESIGNACAO)
     descricoes = [tipo["descricao"] for tipo in response.data]
     assert descricoes == sorted(descricoes)
     assert {"codigo": "EMEF", "descricao": "EMEF"} in response.data
+    assert {"codigo": "EMEFEI", "descricao": "EMEFEI"} in response.data
 
 
 @pytest.mark.django_db
