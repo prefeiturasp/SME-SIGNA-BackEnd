@@ -20,6 +20,21 @@ def criar_cargo_base(**kwargs) -> CargoBase:
     return CargoBase.objects.create(**defaults)
 
 
+def payload_modulo(**kwargs) -> dict:
+    """Retorna um módulo do cargo válido no formato da API."""
+    modulo = {
+        "turmas": [
+            {"valor_inicial": 1, "valor_final": 10, "valor_modulo": 2},
+            {"valor_inicial": 11, "valor_final": 20, "valor_modulo": 3},
+        ],
+        "tipos_unidade_educacional": [
+            {"tipos_ue": ["EMEF", "EMEI"], "valor_modulo": 2},
+        ],
+    }
+    modulo.update(kwargs)
+    return modulo
+
+
 def criar_modelo_portaria(**kwargs) -> ModeloPortaria:
     """Cria um modelo de portaria com valores padrão para uso em testes."""
     defaults = {

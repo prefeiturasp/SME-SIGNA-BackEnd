@@ -8,6 +8,9 @@ from apps.gestao.api.views.modelo_portaria_view import (
     ModeloPortariaVariaveisView,
     ModeloPortariaViewSet,
 )
+from apps.gestao.api.views.tipo_unidade_educacional_view import (
+    TipoUnidadeEducacionalListView,
+)
 
 app_name = "gestao"
 
@@ -25,9 +28,19 @@ urlpatterns = [
         name="cargos-base-detail",
     ),
     path(
+        "cargos-base/<int:pk>/modulo/",
+        CargoBaseViewSet.as_view({"get": "modulo"}),
+        name="cargos-base-modulo",
+    ),
+    path(
         "cargos-eol/",
         CargoEolView.as_view(),
         name="cargos-eol",
+    ),
+    path(
+        "tipos-unidade-educacional/",
+        TipoUnidadeEducacionalListView.as_view(),
+        name="tipos-unidade-educacional",
     ),
     path(
         "modelos-portaria/",
