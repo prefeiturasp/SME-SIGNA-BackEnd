@@ -5,11 +5,17 @@ cargos base.
 """
 
 import logging
+from typing import Any
 
 import environ
 from rest_framework import serializers
 
+from apps.gestao.api.serializers.modulo_cargo_serializer import (
+    ModuloCargoSerializer,
+)
 from apps.gestao.models.cargo_base import CargoBase
+from apps.gestao.services.cargo_base_service import CargoBaseService
+from apps.gestao.services.modulo_cargo_service import ModuloCargoService
 
 env = environ.Env()
 
@@ -185,8 +191,40 @@ class CargoBaseReadSerializer(serializers.ModelSerializer):
         ]
 
 
+class CargoBaseDetailSerializer(CargoBaseReadSerializer):
+    """Serializador de leitura do cargo base com o módulo do cargo.
+
+    Usado na consulta individual e nas respostas de cadastro e edição. A
+    listagem continua com ``CargoBaseReadSerializer``, sem o módulo.
+    """
+
+    modulo = serializers.SerializerMethodField()
+
+    class Meta(CargoBaseReadSerializer.Meta):
+        fields = [*CargoBaseReadSerializer.Meta.fields, "modulo"]
+
+    def get_modulo(self, obj: CargoBase) -> dict[str, Any]:
+        """Retorna o módulo do cargo no formato da API.
+
+        Args:
+            obj: Cargo base serializado.
+
+        Returns:
+            dict: Faixas agrupadas por critério e configurações por tipo
+            de UE.
+
+        """
+        return ModuloCargoSerializer(ModuloCargoService.obter(obj)).data
+
+
 class CargoBaseWriteSerializer(serializers.ModelSerializer):
-    """Serializador de escrita para cadastro de cargo base."""
+    """Serializador de escrita para cadastro de cargo base.
+
+    O módulo do cargo (passo 3 do cadastro) é obrigatório e é gravado na
+    mesma transação do cargo base.
+    """
+
+    modulo = ModuloCargoSerializer()
 
     class Meta:
         model = CargoBase
@@ -210,6 +248,7 @@ class CargoBaseWriteSerializer(serializers.ModelSerializer):
             "permite_substituicao",
             "possui_periodo_fechado",
             "data_fim_periodo",
+            "modulo",
         ]
         extra_kwargs = {
             "status": {"required": False},
@@ -249,13 +288,30 @@ class CargoBaseWriteSerializer(serializers.ModelSerializer):
             and response_data_final_do_periodo
         )
 
+    def create(self, validated_data: dict) -> CargoBase:
+        """Cria o cargo base e o módulo pelo serviço, em uma transação.
+
+        Args:
+            validated_data: Dados validados, incluindo ``modulo``.
+
+        Returns:
+            CargoBase: Cargo base criado.
+
+        """
+        return CargoBaseService.criar(validated_data)
+
 
 class CargoBaseUpdateSerializer(serializers.ModelSerializer):
     """Serializador de atualização para cargo base.
 
     Não expõe `codigo_cargo` e `descricao_eol`, pois são dados de origem
     vindos do EOL e não podem ser alterados após o cadastro.
+
+    O módulo é opcional na edição: quando enviado, substitui todo o módulo
+    do cargo; quando omitido, o módulo atual é mantido.
     """
+
+    modulo = ModuloCargoSerializer(required=False)
 
     class Meta:
         model = CargoBase
@@ -277,6 +333,7 @@ class CargoBaseUpdateSerializer(serializers.ModelSerializer):
             "permite_substituicao",
             "possui_periodo_fechado",
             "data_fim_periodo",
+            "modulo",
         ]
 
     def validate(self, attrs: dict) -> dict:
@@ -301,3 +358,16 @@ class CargoBaseUpdateSerializer(serializers.ModelSerializer):
             response_quantidade_maxima_de_dias_de_licenca
             and response_data_final_do_periodo
         )
+
+    def update(self, instance: CargoBase, validated_data: dict) -> CargoBase:
+        """Atualiza o cargo base e, se enviado, o módulo pelo serviço.
+
+        Args:
+            instance: Cargo base a ser atualizado.
+            validated_data: Dados validados, opcionalmente com ``modulo``.
+
+        Returns:
+            CargoBase: Cargo base atualizado.
+
+        """
+        return CargoBaseService.atualizar(instance, validated_data)
