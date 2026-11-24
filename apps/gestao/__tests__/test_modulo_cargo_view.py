@@ -404,6 +404,63 @@ def test_patch_com_modulo_invalido_nao_altera_nada(auth_client):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("modulo", "grupo", "campo"),
+    [
+        (
+            {"turmas": [{"valor_final": 10, "valor_modulo": 2}]},
+            "turmas",
+            "valor_inicial",
+        ),
+        (
+            {"turmas": [{"valor_inicial": 1, "valor_modulo": 2}]},
+            "turmas",
+            "valor_final",
+        ),
+        (
+            {"turmas": [{"valor_inicial": 1, "valor_final": 10}]},
+            "turmas",
+            "valor_modulo",
+        ),
+        (
+            {"tipos_unidade_educacional": [{"valor_modulo": 2}]},
+            "tipos_unidade_educacional",
+            "tipos_ue",
+        ),
+        (
+            {"tipos_unidade_educacional": [{"tipos_ue": ["EMEF"]}]},
+            "tipos_unidade_educacional",
+            "valor_modulo",
+        ),
+    ],
+)
+def test_patch_com_linha_incompleta_retorna_400(
+    auth_client, modulo, grupo, campo
+):
+    # O partial=True do PATCH não pode chegar às linhas do módulo: o módulo
+    # enviado substitui o anterior, então cada linha precisa vir completa.
+    cargo = _cargo_com_modulo()
+    ModuloCargoService.salvar(
+        cargo,
+        {
+            "turmas": [
+                {"valor_inicial": 1, "valor_final": 10, "valor_modulo": 2}
+            ]
+        },
+    )
+
+    response = auth_client.patch(
+        reverse("gestao:cargos-base-detail", kwargs={"pk": cargo.pk}),
+        {"modulo": modulo},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.data["codes"]["modulo"][grupo][0][campo] == ["required"]
+    assert ModuloFaixa.objects.get(cargo_base=cargo).valor_modulo == 2
+
+
+@pytest.mark.django_db
 def test_patch_com_modulo_vazio_retorna_400(auth_client):
     cargo = _cargo_com_modulo()
 

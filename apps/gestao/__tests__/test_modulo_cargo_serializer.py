@@ -2,7 +2,10 @@
 
 import pytest
 
-from apps.gestao.__tests__.factories import payload_modulo
+from apps.gestao.__tests__.factories import criar_cargo_base, payload_modulo
+from apps.gestao.api.serializers.cargo_base_serializer import (
+    CargoBaseUpdateSerializer,
+)
 from apps.gestao.api.serializers.modulo_cargo_serializer import (
     CODIGO_FAIXA_INVALIDA,
     CODIGO_FAIXA_SOBREPOSTA,
@@ -15,8 +18,10 @@ from apps.gestao.api.serializers.modulo_cargo_serializer import (
     MSG_VALOR_INVALIDO,
     MSG_VALOR_MAXIMO,
     MSG_VALOR_NEGATIVO,
+    ModuloCargoField,
     ModuloCargoSerializer,
 )
+from apps.gestao.services.modulo_cargo_service import ModuloCargoService
 
 
 def _faixa(de=1, ate=10, modulo=2) -> dict:
@@ -312,3 +317,33 @@ def test_retorna_sobreposicao_e_tipo_repetido_juntos():
         "dre",
         "tipos_unidade_educacional",
     }
+
+
+@pytest.mark.django_db
+def test_campo_modulo_ignora_partial_do_serializer_pai():
+    cargo = criar_cargo_base()
+    serializer = CargoBaseUpdateSerializer(
+        cargo,
+        data={"modulo": {"turmas": [{"valor_inicial": 1, "valor_final": 10}]}},
+        partial=True,
+    )
+
+    assert not serializer.is_valid()
+    assert serializer.errors["modulo"]["turmas"][0]["valor_modulo"] == [
+        MSG_CAMPO_OBRIGATORIO
+    ]
+
+
+@pytest.mark.django_db
+def test_campo_modulo_representa_no_formato_da_api():
+    cargo = criar_cargo_base()
+    ModuloCargoService.salvar(
+        cargo, {"dre": [_faixa(1, 2, 1)], "tipos_unidade_educacional": []}
+    )
+
+    dados = ModuloCargoField().to_representation(
+        ModuloCargoService.obter(cargo)
+    )
+
+    assert dados["dre"] == [_faixa(1, 2, 1)]
+    assert dados["turmas"] == []
