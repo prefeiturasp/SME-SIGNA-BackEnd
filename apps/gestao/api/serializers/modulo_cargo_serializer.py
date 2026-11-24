@@ -21,6 +21,7 @@ Os erros de uma linha vêm na posição dela, por exemplo
 
 from typing import Any
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.exceptions import ErrorDetail
 
@@ -255,3 +256,44 @@ class ModuloCargoSerializer(serializers.Serializer):
             raise serializers.ValidationError(erros)
 
         return attrs
+
+
+@extend_schema_field(ModuloCargoSerializer)
+class ModuloCargoField(serializers.Field):
+    """Campo ``modulo`` do cadastro e da edição do cargo base.
+
+    Valida o módulo com um ``ModuloCargoSerializer`` próprio, que é o root
+    da sua validação. Assim o ``partial=True`` do PATCH do cargo base não
+    chega às linhas do módulo: como o módulo enviado substitui o anterior
+    por inteiro, cada linha precisa vir completa, inclusive no PATCH.
+    """
+
+    def to_internal_value(self, data: Any) -> dict[str, Any]:
+        """Valida o módulo completo, sem herdar o ``partial`` do pai.
+
+        Args:
+            data: Módulo enviado na requisição.
+
+        Returns:
+            dict: Dados validados do módulo.
+
+        Raises:
+            ValidationError: Com os erros do módulo, na mesma estrutura
+            de ``ModuloCargoSerializer``.
+
+        """
+        serializer = ModuloCargoSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        return serializer.validated_data
+
+    def to_representation(self, value: dict[str, Any]) -> dict[str, Any]:
+        """Representa o módulo no formato da API.
+
+        Args:
+            value: Módulo no formato de ``ModuloCargoService.obter``.
+
+        Returns:
+            dict: Módulo serializado.
+
+        """
+        return ModuloCargoSerializer(value).data

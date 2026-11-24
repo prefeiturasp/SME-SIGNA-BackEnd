@@ -11,6 +11,7 @@ import environ
 from rest_framework import serializers
 
 from apps.gestao.api.serializers.modulo_cargo_serializer import (
+    ModuloCargoField,
     ModuloCargoSerializer,
 )
 from apps.gestao.models.cargo_base import CargoBase
@@ -224,7 +225,7 @@ class CargoBaseWriteSerializer(serializers.ModelSerializer):
     mesma transação do cargo base.
     """
 
-    modulo = ModuloCargoSerializer()
+    modulo = ModuloCargoField()
 
     class Meta:
         model = CargoBase
@@ -311,7 +312,7 @@ class CargoBaseUpdateSerializer(serializers.ModelSerializer):
     do cargo; quando omitido, o módulo atual é mantido.
     """
 
-    modulo = ModuloCargoSerializer(required=False)
+    modulo = ModuloCargoField(required=False)
 
     class Meta:
         model = CargoBase
