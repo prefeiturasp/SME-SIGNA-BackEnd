@@ -35,6 +35,7 @@ TIPOS_UE_DESIGNACAO = frozenset(
         "CIEJA",
         "CEU CEMEI",
         "EMEFM",
+        "EMEFEI",
         "EMEBS",
         "CECI",
         "MOVA",
