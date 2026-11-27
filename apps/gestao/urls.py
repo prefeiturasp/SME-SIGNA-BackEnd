@@ -11,6 +11,7 @@ from apps.gestao.api.views.modelo_portaria_view import (
 from apps.gestao.api.views.tipo_unidade_educacional_view import (
     TipoUnidadeEducacionalListView,
 )
+from apps.gestao.api.views.unidade_view import UnidadeViewSet
 
 app_name = "gestao"
 
@@ -56,5 +57,15 @@ urlpatterns = [
         "modelos-portaria/<int:pk>/",
         ModeloPortariaViewSet.as_view({"get": "retrieve"}),
         name="modelos-portaria-detail",
+    ),
+    path(
+        "unidades/",
+        UnidadeViewSet.as_view({"get": "list", "post": "create"}),
+        name="unidades",
+    ),
+    path(
+        "unidades/<int:pk>/",
+        UnidadeViewSet.as_view({"get": "retrieve", "patch": "partial_update"}),
+        name="unidades-detail",
     ),
 ]

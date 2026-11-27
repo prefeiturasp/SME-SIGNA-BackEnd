@@ -6,7 +6,11 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.designacao.models.ato_administrativo import AtoAdministrativo
-from apps.gestao.__tests__.factories import criar_modelo_portaria
+from apps.gestao.__tests__.factories import (
+    criar_cargo_base,
+    criar_modelo_portaria,
+    criar_unidade,
+)
 from apps.gestao.models.modelo_portaria import ModeloPortaria
 
 User = get_user_model()
@@ -165,3 +169,62 @@ def test_preview_exige_autenticacao(client, db):
     )
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.django_db
+def test_preview_usa_nome_oficial_pelos_codigos(auth_client):
+    """Com os códigos das unidades, o texto usa o nome do cadastro."""
+    criar_modelo_portaria(
+        tipo_portaria=AtoAdministrativo.Tipo.DESIGNACAO,
+        texto_portaria="[[UNIDADE]] / [[UNIDADE_PROPONENTE]]",
+    )
+    criar_unidade(
+        nome="EMEF Oficial Proponente",
+        codigo_hierarquico="999900000010000",
+        codigo_ue="999001",
+    )
+    criar_unidade(
+        nome="EMEI Oficial Lotação",
+        codigo_hierarquico="999900000020000",
+        codigo_ue="999002",
+    )
+
+    response = auth_client.post(
+        URL,
+        {
+            "tipo_portaria": AtoAdministrativo.Tipo.DESIGNACAO,
+            "tipo_cargo": ModeloPortaria.TipoCargo.CARGO_VAGO,
+            "dados": {"UNIDADE": "EMEI X", "UNIDADE_PROPONENTE": "EMEF Y"},
+            "codigo_hierarquico": "999900000010000",
+            "ue": "999001",
+            "indicado_codigo_ue_lotacao": "999002",
+        },
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["texto"] == (
+        "EMEI Oficial Lotação / EMEF Oficial Proponente"
+    )
+
+
+@pytest.mark.django_db
+def test_preview_usa_provimento_do_codigo_do_cargo(auth_client):
+    criar_modelo_portaria(
+        tipo_portaria=AtoAdministrativo.Tipo.DESIGNACAO,
+        texto_portaria="[[PROVIMENTO]].",
+    )
+    criar_cargo_base(codigo_cargo="99379", provimento="portando diploma.")
+
+    response = auth_client.post(
+        URL,
+        {
+            "tipo_portaria": AtoAdministrativo.Tipo.DESIGNACAO,
+            "tipo_cargo": ModeloPortaria.TipoCargo.CARGO_VAGO,
+            "codigo_cargo": "99379",
+        },
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.data["texto"] == "portando diploma."

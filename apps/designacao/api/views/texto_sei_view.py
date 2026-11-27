@@ -45,6 +45,16 @@ class TextoSeiPreviewView(APIView):
             tipo_ato_pai=validated["tipo_ato_pai"],
             tipo_cargo=validated["tipo_cargo"],
             dados=validated["dados"],
+            codigo_hierarquico=validated["codigo_hierarquico"],
+            ue=validated["ue"],
+            indicado_codigo_ue_cargo_base=validated[
+                "indicado_codigo_ue_cargo_base"
+            ],
+            indicado_codigo_ue_lotacao=validated["indicado_codigo_ue_lotacao"],
+            indicado_possui_cargo_sobreposto=validated[
+                "indicado_possui_cargo_sobreposto"
+            ],
+            codigo_cargo=validated["codigo_cargo"],
         )
 
         response_serializer = TextoSeiPreviewResponseSerializer(
