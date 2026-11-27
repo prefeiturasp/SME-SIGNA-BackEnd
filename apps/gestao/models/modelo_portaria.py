@@ -34,8 +34,14 @@ class ModeloPortaria(models.Model):
         CARGO_INDICADO = "CARGO_INDICADO", "Cargo do servidor indicado"
         CATEGORIA = "CATEGORIA", "Categoria"
         UNIDADE = "UNIDADE", "Unidade"
+        NA_UNIDADE = "NA_UNIDADE", "Unidade com artigo (na/no)"
         CARGO_DESIGNACAO = "CARGO_DESIGNACAO", "Cargo da designação"
         UNIDADE_PROPONENTE = "UNIDADE_PROPONENTE", "Unidade proponente"
+        NA_UNIDADE_PROPONENTE = (
+            "NA_UNIDADE_PROPONENTE",
+            "Unidade proponente com artigo (na/no)",
+        )
+        DRE = "DRE", "Diretoria Regional de Educação (DRE)"
         TIPO_DE_CARGO = "TIPO_DE_CARGO", "Tipo de cargo"
         DATA_INICIAL = "DATA_INICIAL", "Data inicial"
         REMETENTE = "REMETENTE", "Remetente"

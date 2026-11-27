@@ -32,6 +32,7 @@ from apps.designacao.services.lauda_service import (
     _texto_ordenacao,
 )
 from apps.gestao.models.cargo_base import CargoBase
+from apps.gestao.models.unidade import Unidade
 
 # ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -62,6 +63,16 @@ _SEI = "6016.2026/0091496-0"
 _PROVIMENTO = (
     "portando diploma de Pedagogia e experiência de 3 anos no Magistério"
 )
+
+
+@pytest.fixture(autouse=True)
+def sem_unidades_cadastradas(db):
+    """Os textos aqui usam o nome do EOL: unidade fora do cadastro.
+
+    O nome oficial do cadastro de unidades é coberto em
+    ``test_lauda_unidade_oficial.py``.
+    """
+    Unidade.objects.all().delete()
 
 
 @pytest.fixture(autouse=True)
