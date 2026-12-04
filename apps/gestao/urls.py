@@ -64,6 +64,11 @@ urlpatterns = [
         name="unidades",
     ),
     path(
+        "unidades/opcoes-filtro/",
+        UnidadeViewSet.as_view({"get": "opcoes_filtro"}),
+        name="unidades-opcoes-filtro",
+    ),
+    path(
         "unidades/<int:pk>/",
         UnidadeViewSet.as_view({"get": "retrieve", "patch": "partial_update"}),
         name="unidades-detail",

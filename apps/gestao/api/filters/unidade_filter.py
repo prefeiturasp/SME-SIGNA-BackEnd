@@ -1,13 +1,18 @@
 """Filtros para consulta de unidades.
 
 Permite localizar unidades por nome, código hierárquico (EH), código da
-UE no EOL, DRE e tipo da UE.
+UE no EOL, DRE e tipo da UE. DRE e tipo da UE aceitam vários valores
+separados por vírgula (``?dre=DRE A,DRE B``), comparados pelo valor exato.
 """
 
 import django_filters
 from django.db.models import QuerySet
 
 from apps.gestao.models.unidade import Unidade, normalizar_codigo_ue
+
+
+class CharInFilter(django_filters.BaseInFilter, django_filters.CharFilter):
+    """Filtro de texto com vários valores separados por vírgula."""
 
 
 class UnidadeFilter(django_filters.FilterSet):
@@ -24,11 +29,9 @@ class UnidadeFilter(django_filters.FilterSet):
     codigo_ue = django_filters.CharFilter(
         method="filtrar_codigo_ue", label="Código da UE no EOL"
     )
-    dre = django_filters.CharFilter(
-        field_name="dre", lookup_expr="icontains", label="DRE"
-    )
-    tipo_ue = django_filters.CharFilter(
-        field_name="tipo_ue", lookup_expr="iexact", label="Tipo UE"
+    dre = CharInFilter(field_name="dre", lookup_expr="in", label="DRE")
+    tipo_ue = CharInFilter(
+        field_name="tipo_ue", lookup_expr="in", label="Tipo UE"
     )
 
     class Meta:
