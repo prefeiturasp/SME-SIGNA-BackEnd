@@ -7,7 +7,10 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from apps.gestao.__tests__.factories import criar_cargo_base
+from apps.gestao.__tests__.factories import (
+    criar_cargo_base,
+    payload_modulo,
+)
 from apps.gestao.models.cargo_base import CargoBase
 
 User = get_user_model()
@@ -112,6 +115,7 @@ def test_create_cargo_base_com_sucesso(auth_client):
         "descricao_resumida": "Supervisor Escolar",
         "grupamento": CargoBase.Grupamento.GESTORES_EDUCACAO,
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
     }
 
     url = reverse("gestao:cargos-base")
@@ -135,6 +139,7 @@ def test_create_cargo_base_duplicado_retorna_400(auth_client):
         "descricao_resumida": "Diretor",
         "grupamento": CargoBase.Grupamento.GESTORES_EDUCACAO,
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
     }
 
     url = reverse("gestao:cargos-base")

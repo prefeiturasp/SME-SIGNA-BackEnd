@@ -5,7 +5,10 @@ from datetime import date
 import pytest
 from rest_framework import serializers
 
-from apps.gestao.__tests__.factories import criar_cargo_base
+from apps.gestao.__tests__.factories import (
+    criar_cargo_base,
+    payload_modulo,
+)
 from apps.gestao.api.serializers.cargo_base_serializer import (
     MSG_DATA_FINAL_DO_PERIODO_OBRIGATORIO,
     MSG_LICENCA_OBRIGATORIO,
@@ -190,6 +193,7 @@ def test_write_serializer_valido_cria_cargo_base():
         "descricao_resumida": "Assistente de Diretor",
         "grupamento": CargoBase.Grupamento.GESTORES_EDUCACAO,
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
     }
 
     serializer = CargoBaseWriteSerializer(data=payload)
@@ -209,6 +213,7 @@ def test_write_serializer_valido_cria_cargo_base_com_campos_opcionais():
         "descricao_resumida": "Assistente de Diretor",
         "grupamento": CargoBase.Grupamento.GESTORES_EDUCACAO,
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
         "testar_laudo": True,
         "pesquisar_licencas_no_sigpec": True,
         "quantidade_maxima_de_dias_de_licenca": 30,
@@ -235,6 +240,7 @@ def test_write_serializer_rejeita_codigo_cargo_duplicado():
         "descricao_resumida": "Diretor",
         "grupamento": CargoBase.Grupamento.GESTORES_EDUCACAO,
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
     }
 
     serializer = CargoBaseWriteSerializer(data=payload)
@@ -253,6 +259,7 @@ def test_write_serializer_rejeita_quantidade_maxima_de_dias_de_licenca_invalida(
         "descricao_resumida": "Cargo Qualquer",
         "grupamento": CargoBase.Grupamento.GESTORES_EDUCACAO,
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
         "pesquisar_licencas_no_sigpec": True,
     }
 
@@ -272,6 +279,7 @@ def test_write_serializer_rejeita_quantidade_maxima_de_dias_de_licenca_zero():
         "descricao_resumida": "Cargo Qualquer",
         "grupamento": CargoBase.Grupamento.GESTORES_EDUCACAO,
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
         "pesquisar_licencas_no_sigpec": True,
         "quantidade_maxima_de_dias_de_licenca": 0,
     }
@@ -292,6 +300,7 @@ def test_write_serializer_rejeita_grupamento_invalido():
         "descricao_resumida": "Cargo Qualquer",
         "grupamento": "INVALIDO",
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
     }
 
     serializer = CargoBaseWriteSerializer(data=payload)
@@ -443,6 +452,7 @@ def _payload_cadastro(**kwargs):
         "descricao_resumida": "Cargo qualquer",
         "grupamento": CargoBase.Grupamento.DOCENTES,
         "situacao_funcional": CargoBase.SituacaoFuncional.EFETIVO,
+        "modulo": payload_modulo(),
     }
     payload.update(kwargs)
     return payload

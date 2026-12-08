@@ -1,6 +1,6 @@
 """Serviço de geração da lauda de publicação no Diário Oficial.
 
-Monta um único arquivo (PDF ou Word) com o texto de publicação de todos
+Monta um único arquivo (PDF, Word ou CSV) com o texto de publicação de todos
 os atos selecionados na tela de publicação. Diferente do texto SEI, o
 texto da lauda é montado aqui a partir dos dados gravados no banco, com
 um formato próprio por tipo de ato (designando, apostilando, fazendo
@@ -12,6 +12,7 @@ confirmada.
 """
 
 import datetime
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -24,16 +25,24 @@ from apps.designacao.constants.cargos_gestao_escolar import (
 from apps.designacao.models.ato_administrativo import AtoAdministrativo
 from apps.designacao.models.designacao_detalhe import DesignacaoDetalhe
 from apps.designacao.services.lauda_renderers import (
+    CONTENT_TYPE_CSV,
     CONTENT_TYPE_DOCX,
     CONTENT_TYPE_PDF,
     DocumentoLauda,
     Linha,
     SecaoLauda,
     Trecho,
+    renderizar_csv,
     renderizar_docx,
     renderizar_pdf,
 )
 from apps.gestao.models.cargo_base import CargoBase
+from apps.gestao.models.unidade import normalizar_codigo_ue
+from apps.gestao.services.unidade_service import (
+    UnidadesOficiais,
+    codigo_ue_cargo_base_indicado,
+    na_unidade,
+)
 
 # TO-DO: aguardando a área definir de onde vem a situação funcional
 # (efetivo, comissionado...) do indicado e do titular.
@@ -45,12 +54,6 @@ _PREFIXOS_DRE = (
     "DIRETORIA REGIONAL DE EDUCACAO",
     "DRE",
 )
-# Unidades cujo tipo é feminino ("na EMEF", "na DRE"); as demais levam
-# "no" ("no CEI", "no CEU EMEI").
-_UNIDADES_FEMININAS = frozenset(
-    {"EMEF", "EMEFM", "EMEI", "EMEBS", "ESCOLA", "DRE", "DIRETORIA"}
-)
-_ORDEM_TIPOS: list[str] = list(AtoAdministrativo.Tipo)
 
 
 class FormatoLauda(models.TextChoices):
@@ -58,6 +61,15 @@ class FormatoLauda(models.TextChoices):
 
     PDF = "PDF", "PDF"
     WORD = "WORD", "Word"
+    CSV = "CSV", "CSV"
+
+
+class OrdenacaoLauda(models.TextChoices):
+    """Ordem dos atos no arquivo, escolhida pelo usuário na tela."""
+
+    NUMERO_PORTARIA = "NUMERO_PORTARIA", "Número de portaria"
+    DRE = "DRE", "Diretoria Regional de Educação"
+    TITULO = "TITULO", "Título"
 
 
 @dataclass(frozen=True)
@@ -79,6 +91,7 @@ class _Renderer:
 _RENDERERS: dict[str, _Renderer] = {
     FormatoLauda.PDF: _Renderer(renderizar_pdf, CONTENT_TYPE_PDF, "pdf"),
     FormatoLauda.WORD: _Renderer(renderizar_docx, CONTENT_TYPE_DOCX, "docx"),
+    FormatoLauda.CSV: _Renderer(renderizar_csv, CONTENT_TYPE_CSV, "csv"),
 }
 
 
@@ -88,25 +101,27 @@ class LaudaService:
     TITULO = "PORTARIAS EXPEDIDAS PELO SECRETÁRIO"
 
     @staticmethod
-    def gerar(ids: list[int], formato: str) -> ArquivoLauda:
-        """Gera o arquivo da lauda no formato pedido.
+    def gerar(ids: list[int], formato: str, ordenacao: str) -> ArquivoLauda:
+        """Gera o arquivo da lauda no formato e na ordem pedidos.
 
         Args:
             ids: IDs dos atos administrativos selecionados.
             formato: Um dos valores de ``FormatoLauda``.
+            ordenacao: Um dos valores de ``OrdenacaoLauda``.
 
         Returns:
             ArquivoLauda: Bytes, nome e content-type do arquivo.
 
         Raises:
             ValidationError: Quando algum id não existe.
-            KeyError: Formato não suportado (o serializer já barra
-                antes de chegar aqui).
+            KeyError: Formato ou ordenação não suportados (o
+                serializer já barra antes de chegar aqui).
 
         """
         renderer = _RENDERERS[formato]
+        chave = _CHAVES_ORDENACAO[ordenacao]
         atos = LaudaService.buscar_atos(ids)
-        documento = LaudaService.montar_documento(atos)
+        documento = LaudaService.montar_documento(atos, chave)
         return ArquivoLauda(
             conteudo=renderer.renderizar(documento),
             nome=LaudaService.nome_arquivo(renderer.extensao),
@@ -139,8 +154,8 @@ class LaudaService:
             ids: IDs dos atos administrativos selecionados.
 
         Returns:
-            list[AtoAdministrativo]: Atos em ordem alfabética de DRE e,
-            dentro da DRE, por tipo de ato e número de portaria.
+            list[AtoAdministrativo]: Atos encontrados, sem ordem
+            definida — a ordem é aplicada em ``montar_documento``.
 
         Raises:
             ValidationError: Quando algum id não existe.
@@ -168,19 +183,25 @@ class LaudaService:
 
         # TO-DO: confirmar com a área se ato já publicado pode voltar para
         # a lauda (reimpressão/republicação). Por ora não há trava.
-
-        # TO-DO: a ordem vai passar a ser escolhida pelo usuário na tela.
-        return sorted(atos, key=_chave_ordenacao)
+        return atos
 
     @staticmethod
-    def montar_documento(atos: list[AtoAdministrativo]) -> DocumentoLauda:
+    def montar_documento(
+        atos: list[AtoAdministrativo],
+        chave: "_ChaveOrdenacao | None" = None,
+    ) -> DocumentoLauda:
         """Monta a estrutura neutra consumida pelos renderers.
 
+        A ordenação acontece aqui, e não em ``buscar_atos``, porque o
+        título de cada ato só existe depois que a seção é montada.
+
         Args:
-            atos: Atos já validados e ordenados.
+            atos: Atos já validados.
+            chave: Chave de ordenação (ver ``_CHAVES_ORDENACAO``). Sem
+                ela, mantém a ordem recebida.
 
         Returns:
-            DocumentoLauda: Uma seção por ato, na ordem recebida.
+            DocumentoLauda: Uma seção por ato, na ordem pedida.
 
         """
         codigos = {
@@ -197,14 +218,30 @@ class LaudaService:
             cargo.codigo_cargo: cargo
             for cargo in CargoBase.objects.filter(codigo_cargo__in=codigos)
         }
+        detalhes = [_detalhe_designacao(ato) for ato in atos]
+        unidades = UnidadesOficiais.carregar(
+            ehs=[d.codigo_hierarquico for d in detalhes],
+            codigos_ue=[
+                codigo
+                for d in detalhes
+                for codigo in (d.ue, _codigo_ue_cargo_base(d))
+            ],
+        )
+        pares = [
+            (ato, LaudaService.secao(ato, cargos, unidades)) for ato in atos
+        ]
+        if chave is not None:
+            pares.sort(key=lambda par: chave(*par))
         return DocumentoLauda(
             titulo=LaudaService.TITULO,
-            secoes=[LaudaService.secao(ato, cargos) for ato in atos],
+            secoes=[secao for _, secao in pares],
         )
 
     @staticmethod
     def secao(
-        ato: AtoAdministrativo, cargos: dict[str, CargoBase]
+        ato: AtoAdministrativo,
+        cargos: dict[str, CargoBase],
+        unidades: UnidadesOficiais | None = None,
     ) -> SecaoLauda:
         """Monta título, DRE e corpo de um ato.
 
@@ -213,18 +250,17 @@ class LaudaService:
             cargos: Cargos base por código, para o nome e o provimento
                 do cargo da designação e para o nome dos cargos do
                 indicado e do titular.
+            unidades: Cadastro de unidades, para o nome oficial, o
+                artigo e a DRE da unidade proponente e da lotação do
+                indicado. Sem ele, usa os nomes do EOL.
 
         Returns:
             SecaoLauda: Seção pronta para os renderers.
 
         """
-        texto = _TextoAto(ato, cargos)
+        texto = _TextoAto(ato, cargos, unidades or UnidadesOficiais())
         titulo, corpo = texto.montar()
-        return SecaoLauda(
-            titulo=titulo,
-            dre=_dre(texto.detalhe.dre_nome),
-            corpo=corpo,
-        )
+        return SecaoLauda(titulo=titulo, dre=texto.dre(), corpo=corpo)
 
 
 class _TextoAto:
@@ -232,13 +268,30 @@ class _TextoAto:
 
     Os dados do servidor, da unidade e do cargo vêm sempre da designação
     raiz — já com as alterações de apostilas aplicadas.
+
+    O nome das unidades vem do cadastro de unidades (nome oficial): a
+    proponente pelo EH (ou, sem cadastro para o EH, pelo código da UE) e
+    a lotação do indicado pelo código da UE. Sem cadastro, usa o nome do
+    EOL gravado na designação.
     """
 
-    def __init__(self, ato: AtoAdministrativo, cargos: dict[str, CargoBase]):
+    def __init__(
+        self,
+        ato: AtoAdministrativo,
+        cargos: dict[str, CargoBase],
+        unidades: UnidadesOficiais,
+    ):
         self.ato = ato
         self.designacao = _designacao_ato(ato)
         self.detalhe: DesignacaoDetalhe = self.designacao.designacao_detalhe
         self.cargos = cargos
+        self.proponente = unidades.pelo_eh_ou_codigo_ue(
+            self.detalhe.codigo_hierarquico, self.detalhe.ue
+        )
+        # UE do cargo base: é dela o nome em "lotado(a) no ...".
+        self.lotacao = unidades.pelo_codigo_ue(
+            _codigo_ue_cargo_base(self.detalhe)
+        )
         cargo = cargos.get(str(_codigo_cargo_vaga(self.detalhe)))
         # Nome oficial do cargo, a mesma fonte do texto SEI. A descrição
         # resumida pode ser sigla (ex.: "CP"). Sem cadastro, usa o nome do
@@ -281,7 +334,8 @@ class _TextoAto:
         self._servidor()
         self._texto(
             f", {SITUACAO_FUNCIONAL}, lotado(a) "
-            f"{_na_unidade(d.indicado_lotacao)}, para exercer o cargo de "
+            f"{na_unidade(d.indicado_lotacao, self.lotacao)}, "
+            "para exercer o cargo de "
             f"{self.cargo}, {self._local_designacao()}, "
             f"EH: {d.codigo_hierarquico}, "
         )
@@ -336,7 +390,6 @@ class _TextoAto:
         )
 
     def _fazendo_cessar(self) -> None:
-        d = self.detalhe
         cessacao = self.ato.cessacao_detalhe
         self._cabecalho_portaria()
         self._servidor()
@@ -359,12 +412,12 @@ class _TextoAto:
             self._texto(
                 f"para substituir o(a) Sr.(a) {self._titular()}, "
                 f"{self._dados_titular()}, "
-                f"{_na_unidade(d.unidade_proponente)}"
+                f"{self._na_proponente()}"
             )
         else:
             self._texto(
                 f"para exercer o cargo de {self.cargo}, "
-                f"{_na_unidade(d.unidade_proponente)}"
+                f"{self._na_proponente()}"
             )
         self._texto(f", a partir de {_data(cessacao.data_cessacao)}.")
 
@@ -400,12 +453,12 @@ class _TextoAto:
             self._texto(
                 f"em substituição a {self._titular()}, "
                 f"{self._dados_titular()}, "
-                f"{_na_unidade(d.unidade_proponente)}, {motivo}, "
+                f"{self._na_proponente()}, {motivo}, "
             )
         else:
             self._texto(
                 f"para exercer o cargo de {self.cargo}, "
-                f"{_na_unidade(d.unidade_proponente)}, "
+                f"{self._na_proponente()}, "
             )
         self._texto(f"{self._periodo()}.")
 
@@ -492,6 +545,20 @@ class _TextoAto:
             f"vínculo {d.titular_vinculo}"
         )
 
+    def dre(self) -> str:
+        """DRE da unidade proponente, para o cabeçalho e a ordenação.
+
+        Com a unidade no cadastro, usa a DRE de lá (nome oficial, ou
+        ``Secretaria Municipal de Educação`` para as unidades da SME).
+        Sem cadastro, monta a partir do nome da DRE no EOL.
+        """
+        if self.proponente is not None:
+            return self.proponente.dre
+        return _dre(self.detalhe.dre_nome)
+
+    def _na_proponente(self) -> str:
+        return na_unidade(self.detalhe.unidade_proponente, self.proponente)
+
     def _local_designacao(self) -> str:
         """``na referida Unidade`` quando o cargo base do indicado é nela.
 
@@ -503,7 +570,7 @@ class _TextoAto:
         lotação com o da unidade, ignorando espaços e maiúsculas.
         """
         d = self.detalhe
-        lotacao = self._codigo_ue_cargo_base()
+        lotacao = _codigo_ue_cargo_base(d)
         if lotacao:
             mesma_unidade = lotacao == _codigo_ue(d.ue)
         elif self._sem_codigo_ue_do_indicado():
@@ -515,7 +582,7 @@ class _TextoAto:
             mesma_unidade = False
         if mesma_unidade:
             return "na referida Unidade"
-        return _na_unidade(d.unidade_proponente)
+        return self._na_proponente()
 
     def _sem_codigo_ue_do_indicado(self) -> bool:
         d = self.detalhe
@@ -523,21 +590,6 @@ class _TextoAto:
             d.indicado_codigo_ue_cargo_base.strip()
             or d.indicado_codigo_ue_lotacao.strip()
         )
-
-    def _codigo_ue_cargo_base(self) -> str:
-        """Código da UE do cargo base do indicado, sem zeros à esquerda.
-
-        Designações anteriores a ``indicado_codigo_ue_cargo_base`` só têm
-        ``indicado_codigo_ue_lotacao``, que é a UE do cargo base apenas
-        quando não há cargo sobreposto. Com sobreposto, não há como saber
-        a UE do cargo base e o retorno é vazio.
-        """
-        d = self.detalhe
-        if d.indicado_codigo_ue_cargo_base:
-            return _codigo_ue(d.indicado_codigo_ue_cargo_base)
-        if d.indicado_possui_cargo_sobreposto:
-            return ""
-        return _codigo_ue(d.indicado_codigo_ue_lotacao)
 
     def _periodo(self) -> str:
         d = self.detalhe
@@ -560,15 +612,55 @@ def _detalhe_designacao(ato: AtoAdministrativo) -> DesignacaoDetalhe:
     return _designacao_ato(ato).designacao_detalhe
 
 
-def _chave_ordenacao(ato: AtoAdministrativo) -> tuple:
-    """DRE (alfabética) → tipo de ato → nº de portaria → id."""
+_ChaveOrdenacao = Callable[[AtoAdministrativo, SecaoLauda], tuple]
+
+
+def _numero_ordenacao(ato: AtoAdministrativo) -> tuple[bool, int]:
+    """Nº de portaria crescente; atos sem número ficam no fim."""
+    return (ato.numero_portaria is None, ato.numero_portaria or 0)
+
+
+def _texto_ordenacao(texto: str) -> str:
+    """Texto sem acentos e sem caixa, para ordem alfabética."""
+    texto = unicodedata.normalize("NFD", texto.casefold())
+    return "".join(c for c in texto if not unicodedata.combining(c))
+
+
+def _chave_por_numero(ato: AtoAdministrativo, secao: SecaoLauda) -> tuple:
+    """Nº de portaria → DRE → título → id."""
     return (
-        _dre(_detalhe_designacao(ato).dre_nome).casefold(),
-        _ORDEM_TIPOS.index(ato.tipo),
-        ato.numero_portaria is None,
-        ato.numero_portaria or 0,
+        *_numero_ordenacao(ato),
+        _texto_ordenacao(secao.dre),
+        _texto_ordenacao(secao.titulo),
         ato.pk,
     )
+
+
+def _chave_por_dre(ato: AtoAdministrativo, secao: SecaoLauda) -> tuple:
+    """DRE (alfabética) → título (alfabético) → nº de portaria → id."""
+    return (
+        _texto_ordenacao(secao.dre),
+        _texto_ordenacao(secao.titulo),
+        *_numero_ordenacao(ato),
+        ato.pk,
+    )
+
+
+def _chave_por_titulo(ato: AtoAdministrativo, secao: SecaoLauda) -> tuple:
+    """Título (alfabético) → DRE → nº de portaria → id."""
+    return (
+        _texto_ordenacao(secao.titulo),
+        _texto_ordenacao(secao.dre),
+        *_numero_ordenacao(ato),
+        ato.pk,
+    )
+
+
+_CHAVES_ORDENACAO: dict[str, _ChaveOrdenacao] = {
+    OrdenacaoLauda.NUMERO_PORTARIA: _chave_por_numero,
+    OrdenacaoLauda.DRE: _chave_por_dre,
+    OrdenacaoLauda.TITULO: _chave_por_titulo,
+}
 
 
 def _dre(dre_nome: str) -> str:
@@ -581,22 +673,26 @@ def _dre(dre_nome: str) -> str:
     return f"Diretoria Regional de Educação {nome}"
 
 
+def _codigo_ue_cargo_base(detalhe: DesignacaoDetalhe) -> str:
+    """Código da UE do cargo base do indicado (ver o service)."""
+    return codigo_ue_cargo_base_indicado(
+        detalhe.indicado_codigo_ue_cargo_base,
+        detalhe.indicado_codigo_ue_lotacao,
+        detalhe.indicado_possui_cargo_sobreposto,
+    )
+
+
 def _codigo_ue(codigo: str) -> str:
-    """Ignora zeros à esquerda: o EOL devolve ``90450`` ou ``090450``."""
-    return codigo.strip().lstrip("0")
+    """Ignora zeros à esquerda e ``X`` final (ver ``normalizar_codigo_ue``).
+
+    O EOL devolve ``90450`` ou ``090450``.
+    """
+    return normalizar_codigo_ue(codigo)
 
 
 def _nome_unidade(unidade: str) -> str:
     """Nome da unidade sem espaços repetidos (``CEI DIRET    - X``)."""
     return " ".join(unidade.split())
-
-
-def _na_unidade(unidade: str) -> str:
-    """Prefixa a unidade com ``na``/``no`` conforme o tipo da unidade."""
-    unidade = _nome_unidade(unidade)
-    tipo = unidade.split(maxsplit=1)[0].upper() if unidade else ""
-    preposicao = "na" if tipo in _UNIDADES_FEMININAS else "no"
-    return f"{preposicao} {unidade}"
 
 
 def _codigo_cargo_titular(detalhe: DesignacaoDetalhe) -> int | None:
