@@ -8,6 +8,7 @@ from apps.gestao.api.views.modelo_portaria_view import (
     ModeloPortariaVariaveisView,
     ModeloPortariaViewSet,
 )
+from apps.gestao.api.views.remetente_view import RemetenteViewSet
 from apps.gestao.api.views.tipo_unidade_educacional_view import (
     TipoUnidadeEducacionalListView,
 )
@@ -72,5 +73,15 @@ urlpatterns = [
         "unidades/<int:pk>/",
         UnidadeViewSet.as_view({"get": "retrieve", "patch": "partial_update"}),
         name="unidades-detail",
+    ),
+    path(
+        "remetentes/",
+        RemetenteViewSet.as_view({"get": "list"}),
+        name="remetentes",
+    ),
+    path(
+        "remetentes/<int:pk>/",
+        RemetenteViewSet.as_view({"get": "retrieve"}),
+        name="remetentes-detail",
     ),
 ]
