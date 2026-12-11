@@ -81,7 +81,9 @@ urlpatterns = [
     ),
     path(
         "remetentes/<int:pk>/",
-        RemetenteViewSet.as_view({"get": "retrieve"}),
+        RemetenteViewSet.as_view(
+            {"get": "retrieve", "patch": "partial_update"}
+        ),
         name="remetentes-detail",
     ),
 ]

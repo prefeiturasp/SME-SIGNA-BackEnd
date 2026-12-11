@@ -21,6 +21,13 @@ CAMPOS = {
     "cargo",
     "orgao",
     "nome_assinante",
+    "descricao_introducao",
+    "setor_responsavel",
+    "cabecalho_laudas",
+    "cabecalho_laudas_2",
+    "cabecalho_folhas_info",
+    "cabecalho_oficios",
+    "rodape_oficios",
     "criado_em",
     "atualizado_em",
 }
@@ -108,7 +115,7 @@ class TestDetalhe:
 
         assert response.status_code == 404
 
-    @pytest.mark.parametrize("metodo", ["post", "patch", "put", "delete"])
+    @pytest.mark.parametrize("metodo", ["post", "put", "delete"])
     def test_escrita_nao_permitida(self, auth_client, metodo):
         remetente = Remetente.objects.first()
         url = URL if metodo == "post" else _url_detalhe(remetente.pk)
