@@ -55,10 +55,6 @@ class RelatorioDesignacaoFilter(django_filters.FilterSet):
 
     CAMINHO_DESIGNACAO = ""
 
-    # Parâmetros que não restringem o resultado sozinhos: o relatório exige
-    # ao menos um filtro além deles.
-    PARAMETROS_SEM_FILTRO: frozenset[str] = frozenset()
-
     dre = CharInFilter(method="filtrar_lista", label="Códigos das DREs")
     numero_sei = django_filters.CharFilter(
         method="filtrar_numero_sei", label="Número SEI"
@@ -250,8 +246,6 @@ class RelatorioDesignacaoFilter(django_filters.FilterSet):
         """
         dados = self.data or {}
         for nome in self.filters:
-            if nome in self.PARAMETROS_SEM_FILTRO:
-                continue
             if hasattr(dados, "getlist"):
                 valores = dados.getlist(nome)
             else:
