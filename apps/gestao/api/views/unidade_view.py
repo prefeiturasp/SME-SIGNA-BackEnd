@@ -8,6 +8,7 @@ from typing import Any
 
 from django.db.models import QuerySet
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.request import Request
@@ -15,6 +16,7 @@ from rest_framework.response import Response
 
 from apps.gestao.api.filters.unidade_filter import UnidadeFilter
 from apps.gestao.api.serializers.unidade_serializer import (
+    UnidadeOpcoesFiltroSerializer,
     UnidadeReadSerializer,
     UnidadeWriteSerializer,
 )
@@ -39,7 +41,8 @@ class UnidadeViewSet(
     """ViewSet de unidades.
 
     Expõe listagem (com filtros e paginação), consulta individual,
-    criação e edição parcial de unidades.
+    criação e edição parcial de unidades, além das opções de DRE e tipo
+    da UE usadas no filtro da listagem.
     """
 
     serializer_class = UnidadeReadSerializer
@@ -101,3 +104,30 @@ class UnidadeViewSet(
         unidade = UnidadeService.atualizar(unidade, serializer.validated_data)
 
         return Response(UnidadeReadSerializer(unidade).data)
+
+    @extend_schema(
+        filters=False,
+        responses={200: UnidadeOpcoesFiltroSerializer},
+    )
+    def opcoes_filtro(
+        self, request: Request, *args: Any, **kwargs: Any
+    ) -> Response:
+        """Retorna as opções de DRE e tipo da UE para o filtro.
+
+        Valores distintos e não vazios da tabela de unidades, em ordem
+        alfabética e sem paginação.
+
+        Args:
+            request: Requisição HTTP GET.
+            *args: Argumentos posicionais adicionais.
+            **kwargs: Argumentos nomeados adicionais.
+
+        Returns:
+            Response: ``dres`` e ``tipos_ue``.
+
+        """
+        return Response(
+            UnidadeOpcoesFiltroSerializer(
+                UnidadeService.listar_opcoes_filtro()
+            ).data
+        )

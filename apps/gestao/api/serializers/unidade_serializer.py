@@ -41,6 +41,13 @@ class UnidadeReadSerializer(serializers.ModelSerializer):
         fields = ["id", *CAMPOS_EDITAVEIS, "criado_em", "atualizado_em"]
 
 
+class UnidadeOpcoesFiltroSerializer(serializers.Serializer):
+    """Opções de DRE e tipo da UE para o filtro da listagem."""
+
+    dres = serializers.ListField(child=serializers.CharField())
+    tipos_ue = serializers.ListField(child=serializers.CharField())
+
+
 class UnidadeWriteSerializer(serializers.ModelSerializer):
     """Serializador de escrita para cadastro e edição de unidade."""
 

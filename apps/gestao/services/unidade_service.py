@@ -83,6 +83,20 @@ class UnidadeService:
         return Unidade.objects.all()
 
     @staticmethod
+    def listar_opcoes_filtro() -> dict[str, list[str]]:
+        """Valores distintos de DRE e tipo da UE para o filtro do front.
+
+        Returns:
+            dict: ``dres`` e ``tipos_ue``, sem vazios e em ordem
+            alfabética.
+
+        """
+        return {
+            "dres": _valores_distintos("dre"),
+            "tipos_ue": _valores_distintos("tipo_ue"),
+        }
+
+    @staticmethod
     def criar(data: dict) -> Unidade:
         """Cria uma unidade.
 
@@ -111,6 +125,16 @@ class UnidadeService:
             setattr(unidade, campo, valor)
         unidade.save()
         return unidade
+
+
+def _valores_distintos(campo: str) -> list[str]:
+    """Valores distintos e não vazios de ``campo``, em ordem alfabética."""
+    return list(
+        Unidade.objects.exclude(**{campo: ""})
+        .values_list(campo, flat=True)
+        .distinct()
+        .order_by(campo)
+    )
 
 
 @dataclass

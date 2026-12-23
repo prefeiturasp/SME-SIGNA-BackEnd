@@ -19,6 +19,7 @@ from apps.gestao.models.unidade import Unidade
 User = get_user_model()
 
 URL = reverse("gestao:unidades")
+URL_OPCOES = reverse("gestao:unidades-opcoes-filtro")
 
 PAYLOAD = {
     "nome": "EMEI Nova Unidade",
@@ -91,16 +92,139 @@ class TestListagem:
 
         assert response.data["count"] == 2
 
-    def test_filtro_dre_e_tipo(self, auth_client):
-        response = auth_client.get(
-            URL, {"dre": "butantã", "tipo_ue": "cei diret"}
+    def test_filtro_dre_um_valor_exato(self, auth_client):
+        criar_unidade(dre="DRE TESTE A")
+        criar_unidade(
+            codigo_hierarquico="999900000020000",
+            codigo_ue="999002",
+            dre="DRE TESTE AB",
         )
 
-        assert response.data["count"] > 0
-        assert all(
-            u["tipo_ue"] == "CEI DIRET" and "Butantã" in u["dre"]
-            for u in response.data["results"]
+        response = auth_client.get(URL, {"dre": "DRE TESTE A"})
+
+        assert [u["dre"] for u in response.data["results"]] == ["DRE TESTE A"]
+
+    def test_filtro_dre_nao_busca_por_trecho(self, auth_client):
+        response = auth_client.get(URL, {"dre": "butantã"})
+
+        assert response.data["count"] == 0
+
+    def test_filtro_dre_varios_valores(self, auth_client):
+        criar_unidade(dre="DRE TESTE A")
+        criar_unidade(
+            codigo_hierarquico="999900000020000",
+            codigo_ue="999002",
+            dre="DRE TESTE B",
         )
+        criar_unidade(
+            codigo_hierarquico="999900000030000",
+            codigo_ue="999003",
+            dre="DRE TESTE C",
+        )
+
+        response = auth_client.get(URL, {"dre": "DRE TESTE A,DRE TESTE B"})
+
+        assert sorted(u["dre"] for u in response.data["results"]) == [
+            "DRE TESTE A",
+            "DRE TESTE B",
+        ]
+
+    def test_filtro_tipo_ue_varios_valores(self, auth_client):
+        response = auth_client.get(URL, {"tipo_ue": "CEI DIRET,EMEI"})
+
+        cei = Unidade.objects.filter(tipo_ue="CEI DIRET").count()
+        emei = Unidade.objects.filter(tipo_ue="EMEI").count()
+        assert cei > 0
+        assert emei > 0
+        assert response.data["count"] == cei + emei
+
+    def test_filtro_tipo_ue_compara_maiusculas(self, auth_client):
+        response = auth_client.get(URL, {"tipo_ue": "cei diret"})
+
+        assert response.data["count"] == 0
+
+    def test_filtro_dre_e_tipo_com_nome(self, auth_client):
+        criar_unidade(
+            nome="EMEF Alvo Teste", dre="DRE TESTE A", tipo_ue="EMEF"
+        )
+        criar_unidade(
+            nome="CEI DIRET Alvo Teste",
+            codigo_hierarquico="999900000020000",
+            codigo_ue="999002",
+            dre="DRE TESTE B",
+            tipo_ue="CEI DIRET",
+        )
+        # Fora: DRE não pedida.
+        criar_unidade(
+            nome="EMEF Alvo Teste C",
+            codigo_hierarquico="999900000030000",
+            codigo_ue="999003",
+            dre="DRE TESTE C",
+            tipo_ue="EMEF",
+        )
+        # Fora: nome não confere.
+        criar_unidade(
+            nome="EMEF Outra",
+            codigo_hierarquico="999900000040000",
+            codigo_ue="999004",
+            dre="DRE TESTE A",
+            tipo_ue="EMEF",
+        )
+
+        response = auth_client.get(
+            URL,
+            {
+                "dre": "DRE TESTE A,DRE TESTE B",
+                "tipo_ue": "EMEF,CEI DIRET",
+                "nome": "alvo teste",
+            },
+        )
+
+        assert sorted(u["nome"] for u in response.data["results"]) == [
+            "CEI DIRET Alvo Teste",
+            "EMEF Alvo Teste",
+        ]
+
+
+@pytest.mark.django_db
+class TestOpcoesFiltro:
+    """GET /api/gestao/unidades/opcoes-filtro/."""
+
+    def test_exige_autenticacao(self):
+        assert APIClient().get(URL_OPCOES).status_code == 401
+
+    def test_valores_distintos_ordenados_sem_paginacao(self, auth_client):
+        response = auth_client.get(URL_OPCOES)
+
+        assert response.status_code == 200
+        assert set(response.data) == {"dres", "tipos_ue"}
+        dres = set(Unidade.objects.values_list("dre", flat=True)) - {""}
+        tipos = set(Unidade.objects.values_list("tipo_ue", flat=True)) - {""}
+        assert len(tipos) > 1
+        assert response.data["dres"] == sorted(dres)
+        assert response.data["tipos_ue"] == sorted(tipos)
+
+    def test_ignora_vazios(self, auth_client):
+        criar_unidade(dre="", tipo_ue="")
+
+        response = auth_client.get(URL_OPCOES)
+
+        assert "" not in response.data["dres"]
+        assert "" not in response.data["tipos_ue"]
+
+    def test_inclui_valor_novo_uma_vez(self, auth_client):
+        criar_unidade(dre="AAA DRE TESTE", tipo_ue="AAA")
+        criar_unidade(
+            codigo_hierarquico="999900000020000",
+            codigo_ue="999002",
+            dre="AAA DRE TESTE",
+            tipo_ue="AAA",
+        )
+
+        response = auth_client.get(URL_OPCOES)
+
+        assert response.data["dres"].count("AAA DRE TESTE") == 1
+        assert response.data["tipos_ue"][0] == "AAA"
 
 
 @pytest.mark.django_db

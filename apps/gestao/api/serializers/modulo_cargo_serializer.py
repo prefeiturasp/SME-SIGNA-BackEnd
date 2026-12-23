@@ -40,8 +40,7 @@ MSG_VALOR_NEGATIVO = "O valor não pode ser negativo."
 MSG_VALOR_MAXIMO = f"O valor deve ser no máximo {VALOR_MAXIMO}."
 MSG_ATE_MENOR_QUE_DE = 'O valor "Até" deve ser maior ou igual ao valor "De".'
 MSG_FAIXA_SOBREPOSTA = (
-    "A faixa de {de} a {ate} se sobrepõe à faixa de {outro_de} a "
-    "{outro_ate}."
+    "A faixa de {de} a {ate} se sobrepõe à faixa de {outro_de} a {outro_ate}."
 )
 MSG_TIPOS_UE_OBRIGATORIO = "Selecione ao menos um tipo de UE."
 MSG_TIPO_UE_INEXISTENTE = 'O tipo de UE "{input}" não existe.'

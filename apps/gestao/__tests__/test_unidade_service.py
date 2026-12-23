@@ -42,6 +42,33 @@ class TestUnidadeService:
     def test_listar(self):
         assert UnidadeService.listar().count() == Unidade.objects.count()
 
+    def test_listar_opcoes_filtro(self):
+        Unidade.objects.all().delete()
+        criar_unidade(dre="DRE PENHA", tipo_ue="EMEF")
+        criar_unidade(
+            codigo_hierarquico="999900000020000",
+            codigo_ue="999002",
+            dre="DRE BUTANTA",
+            tipo_ue="CEI",
+        )
+        criar_unidade(
+            codigo_hierarquico="999900000030000",
+            codigo_ue="999003",
+            dre="DRE PENHA",
+            tipo_ue="EMEF",
+        )
+        criar_unidade(
+            codigo_hierarquico="999900000040000",
+            codigo_ue="999004",
+            dre="",
+            tipo_ue="",
+        )
+
+        assert UnidadeService.listar_opcoes_filtro() == {
+            "dres": ["DRE BUTANTA", "DRE PENHA"],
+            "tipos_ue": ["CEI", "EMEF"],
+        }
+
 
 @pytest.mark.django_db
 class TestUnidadesOficiais:
