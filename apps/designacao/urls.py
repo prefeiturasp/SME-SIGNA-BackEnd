@@ -25,8 +25,10 @@ from apps.designacao.api.views.insubsistencia_view import (
 )
 from apps.designacao.api.views.portaria import PortariaListViewSet
 from apps.designacao.api.views.relatorio_view import (
+    RelatorioCargosView,
     RelatorioCessacaoView,
     RelatorioDesignacaoView,
+    RelatorioExportarView,
 )
 from apps.designacao.api.views.texto_sei_view import TextoSeiPreviewView
 
@@ -186,6 +188,16 @@ urlpatterns = [
         "relatorios/cessacoes/",
         RelatorioCessacaoView.as_view(),
         name="relatorio-cessacoes",
+    ),
+    path(
+        "relatorios/cargos/",
+        RelatorioCargosView.as_view(),
+        name="relatorio-cargos",
+    ),
+    path(
+        "relatorios/exportar/",
+        RelatorioExportarView.as_view(),
+        name="relatorio-exportar",
     ),
     # Atos Administrativos — listagem de atos administrativos
     path(

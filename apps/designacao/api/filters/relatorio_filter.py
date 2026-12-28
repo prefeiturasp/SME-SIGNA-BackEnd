@@ -10,8 +10,10 @@ partir de ``CAMINHO_DESIGNACAO``.
 """
 
 import datetime
+from typing import Any
 
 import django_filters
+from django import forms
 from django.db import models
 
 from apps.designacao.models.ato_administrativo import AtoAdministrativo
@@ -44,6 +46,27 @@ def variantes_codigo_ue(codigo_ue: str) -> set[str]:
     if sem_zeros.isdecimal():
         variantes.add(sem_zeros.zfill(_TAMANHO_CODIGO_UE))
     return variantes - {""}
+
+
+class RelatorioFiltroForm(forms.Form):
+    """Formulário dos filtros, com a validação do período."""
+
+    def clean(self) -> dict[str, Any]:
+        """Recusa data final anterior à data inicial do período.
+
+        Returns:
+            dict[str, Any]: Dados limpos do formulário.
+
+        """
+        dados = super().clean() or {}
+        inicio = dados.get("periodo_inicio")
+        fim = dados.get("periodo_fim")
+        if inicio and fim and fim < inicio:
+            self.add_error(
+                "periodo_fim",
+                "A data final não pode ser anterior à data inicial.",
+            )
+        return dados
 
 
 class RelatorioDesignacaoFilter(django_filters.FilterSet):
@@ -121,6 +144,7 @@ class RelatorioDesignacaoFilter(django_filters.FilterSet):
 
     class Meta:
         model = AtoAdministrativo
+        form = RelatorioFiltroForm
         fields: list[str] = []
 
     def _detalhe(self, campo: str) -> str:
@@ -202,12 +226,13 @@ class RelatorioDesignacaoFilter(django_filters.FilterSet):
         inicio: datetime.date | None,
         fim: datetime.date | None,
     ) -> models.QuerySet:
-        """Mantém as designações cujo período cruza o intervalo informado.
+        """Filtra as designações publicadas pelo período informado.
 
-        Só a data inicial abre um período sem término: entra toda
-        designação ainda em curso nessa data (sem data de fim ou com fim
-        depois dela). O período vale apenas para os atos publicados; os que
-        aguardam publicação continuam no resultado.
+        Só a data inicial traz as designações até ulterior deliberação
+        (sem data de término) iniciadas a partir dela. Com as datas inicial
+        e final, traz as designações de período fechado (com data de
+        término) contidas no intervalo. O período vale apenas para os atos
+        publicados; os que aguardam publicação continuam no resultado.
 
         Args:
             queryset: Atos já filtrados.
@@ -221,15 +246,14 @@ class RelatorioDesignacaoFilter(django_filters.FilterSet):
         if inicio is None and fim is None:
             return queryset
 
-        no_periodo = models.Q()
+        data_inicio = self._detalhe("data_inicio")
+        data_fim = self._detalhe("data_fim")
+
+        no_periodo = models.Q(**{f"{data_fim}__isnull": fim is None})
         if inicio is not None:
-            no_periodo &= models.Q(
-                **{f"{self._detalhe('data_fim')}__isnull": True}
-            ) | models.Q(**{f"{self._detalhe('data_fim')}__gte": inicio})
+            no_periodo &= models.Q(**{f"{data_inicio}__gte": inicio})
         if fim is not None:
-            no_periodo &= models.Q(
-                **{f"{self._detalhe('data_inicio')}__lte": fim}
-            )
+            no_periodo &= models.Q(**{f"{data_fim}__lte": fim})
 
         publicado = AtoAdministrativo.StatusPublicacao.PUBLICADO
         return queryset.filter(
