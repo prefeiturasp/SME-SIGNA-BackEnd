@@ -4,8 +4,15 @@ Devolvem todas as linhas que atendem aos filtros, sem paginação: a tela
 exibe o resultado inteiro numa tabela com rolagem e o exporta para Excel.
 """
 
+from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    inline_serializer,
+)
+from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -14,6 +21,10 @@ from rest_framework.views import APIView
 from apps.designacao.api.serializers.relatorio_serializer import (
     RelatorioCessacaoSerializer,
     RelatorioDesignacaoSerializer,
+    RelatorioExportarSerializer,
+)
+from apps.designacao.services.relatorio_excel_service import (
+    RelatorioExcelService,
 )
 from apps.designacao.services.relatorio_service import RelatorioService
 
@@ -61,15 +72,47 @@ _PARAMETROS_COMUNS = [
     _texto(
         "periodo_inicio",
         "Início do período da designação. Sozinho, traz as designações "
-        "em curso a partir dessa data. Vale só para os atos publicados.",
+        "até ulterior deliberação (sem data de término) iniciadas a partir "
+        "dessa data. Vale só para os atos publicados.",
         OpenApiTypes.DATE,
     ),
     _texto(
         "periodo_fim",
-        "Fim do período da designação. Vale só para os atos publicados.",
+        "Fim do período da designação. Com o início, traz as designações "
+        "de período fechado contidas no intervalo; não pode ser anterior ao "
+        "início. Vale só para os atos publicados.",
         OpenApiTypes.DATE,
     ),
 ]
+
+
+class RelatorioCargosView(APIView):
+    """Opções do filtro "Cargo" dos relatórios."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        responses=inline_serializer(
+            "RelatorioCargoResponse",
+            fields={
+                "codigoCargo": serializers.IntegerField(),
+                "nomeCargo": serializers.CharField(),
+                "ativo": serializers.BooleanField(),
+            },
+            many=True,
+        ),
+    )
+    def get(self, request: Request) -> Response:
+        """Lista os cargos base usados em designações, ativos e inativos.
+
+        Args:
+            request: Requisição HTTP GET.
+
+        Returns:
+            Response: Cargos com o indicador ``ativo``.
+
+        """
+        return Response(RelatorioService.cargos())
 
 
 class RelatorioDesignacaoView(APIView):
@@ -131,3 +174,56 @@ class RelatorioCessacaoView(APIView):
         """
         cessacoes = RelatorioService.cessacoes(request.query_params)
         return Response(RelatorioCessacaoSerializer(cessacoes, many=True).data)
+
+
+class RelatorioExportarView(APIView):
+    """Exportação do relatório de designações ou de cessações para Excel."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        request=RelatorioExportarSerializer,
+        responses={
+            200: OpenApiResponse(
+                response=OpenApiTypes.BINARY,
+                description="Planilha .xlsx como anexo "
+                "(Content-Disposition: attachment).",
+            ),
+            400: OpenApiResponse(
+                description="Tipo ou colunas inválidos, nenhum filtro "
+                "preenchido ou filtro inválido."
+            ),
+        },
+        description="Corpo JSON com `tipo` (`DESIGNACAO` ou `CESSACAO`), "
+        "`colunas` (as exibidas na tela) e os mesmos filtros da consulta "
+        "do relatório (listas separadas por vírgula).",
+    )
+    def post(self, request: Request) -> HttpResponse:
+        """Gera a planilha com as colunas e os filtros da tela.
+
+        Args:
+            request: Requisição com ``tipo``, ``colunas`` e os filtros.
+
+        Returns:
+            HttpResponse: Planilha como anexo.
+
+        Raises:
+            ValidationError: Corpo inválido, sem filtro ou com filtro
+                inválido.
+
+        """
+        serializer = RelatorioExportarSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        dados = serializer.validated_data
+
+        arquivo = RelatorioExcelService.gerar(
+            dados["tipo"], dados["colunas"], serializer.filtros()
+        )
+
+        response = HttpResponse(
+            arquivo.conteudo, content_type=arquivo.content_type
+        )
+        response["Content-Disposition"] = (
+            f'attachment; filename="{arquivo.nome}"'
+        )
+        return response

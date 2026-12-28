@@ -8,8 +8,14 @@ designação.
 
 from typing import Any
 
+from django.http import QueryDict
 from rest_framework import serializers
 
+from apps.designacao.constants.relatorio import (
+    COLUNAS_RELATORIO,
+    TipoRelatorio,
+    colunas_do_tipo,
+)
 from apps.designacao.models.ato_administrativo import AtoAdministrativo
 from apps.designacao.models.designacao_detalhe import DesignacaoDetalhe
 
@@ -142,3 +148,64 @@ class RelatorioCessacaoSerializer(RelatorioDesignacaoSerializer):
         """
         assert obj.ato_pai is not None
         return obj.ato_pai.designacao_detalhe
+
+
+class RelatorioExportarSerializer(serializers.Serializer):
+    """Corpo da exportação do relatório para Excel.
+
+    Além de ``tipo`` e ``colunas``, o corpo traz os mesmos filtros da
+    consulta do relatório (lidos à parte, em ``filtros``).
+    """
+
+    tipo = serializers.ChoiceField(choices=TipoRelatorio.choices)
+    colunas = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=[coluna.chave for coluna in COLUNAS_RELATORIO]
+        ),
+        allow_empty=False,
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Barra colunas que não existem no relatório do tipo pedido.
+
+        Args:
+            attrs: Dados validados campo a campo.
+
+        Returns:
+            dict[str, Any]: Os mesmos dados.
+
+        Raises:
+            ValidationError: Coluna exclusiva da cessação no relatório de
+                designações.
+
+        """
+        disponiveis = {c.chave for c in colunas_do_tipo(attrs["tipo"])}
+        invalidas = [c for c in attrs["colunas"] if c not in disponiveis]
+        if invalidas:
+            raise serializers.ValidationError(
+                {
+                    "colunas": "Colunas indisponíveis neste relatório: "
+                    + ", ".join(invalidas)
+                    + "."
+                }
+            )
+        return attrs
+
+    def filtros(self) -> QueryDict:
+        """Filtros do relatório enviados no corpo.
+
+        Listas podem vir separadas por vírgula (como na query string da
+        consulta) ou como lista JSON.
+
+        Returns:
+            QueryDict: Filtros no formato lido por ``RelatorioService``.
+
+        """
+        filtros = QueryDict(mutable=True)
+        for nome, valor in self.initial_data.items():
+            if nome in self.fields or valor is None:
+                continue
+            if isinstance(valor, list):
+                valor = ",".join(str(item) for item in valor)
+            filtros[nome] = str(valor)
+        return filtros

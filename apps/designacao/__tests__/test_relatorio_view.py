@@ -15,6 +15,7 @@ from apps.designacao.__tests__.factories import (
 )
 from apps.designacao.models.ato_administrativo import AtoAdministrativo
 from apps.designacao.models.designacao import ImpedimentoSubstituicao
+from apps.gestao.__tests__.factories import criar_cargo_base
 from apps.gestao.models.cargo_base import CargoBase
 from apps.gestao.models.unidade import Unidade
 
@@ -22,6 +23,7 @@ User = get_user_model()
 
 URL_DESIGNACOES = reverse("designacao:relatorio-designacoes")
 URL_CESSACOES = reverse("designacao:relatorio-cessacoes")
+URL_CARGOS = reverse("designacao:relatorio-cargos")
 
 PUBLICADO = AtoAdministrativo.StatusPublicacao.PUBLICADO
 NAO_PUBLICADO = AtoAdministrativo.StatusPublicacao.NAO_PUBLICADO
@@ -382,50 +384,60 @@ def designacoes_publicadas():
         "sem_fim": _designacao(
             status=PUBLICADO, data_inicio=datetime.date(2025, 6, 1)
         ),
+        "sem_fim_fev": _designacao(
+            status=PUBLICADO, data_inicio=datetime.date(2026, 2, 10)
+        ),
     }
 
 
 @pytest.mark.django_db
-def test_periodo_fechado_traz_designacoes_que_cruzam_o_intervalo(
+def test_periodo_fechado_traz_designacoes_de_periodo_fechado_no_intervalo(
     auth_client, designacoes_publicadas
 ):
-    """Entra a designação cujo período cruza o intervalo informado."""
+    """Datas inicial e final: designações com término contidas no período."""
     resposta = auth_client.get(
         URL_DESIGNACOES,
         {
             "situacao_doc": "PUBLICADO",
-            "periodo_inicio": "2026-01-15",
-            "periodo_fim": "2026-02-15",
+            "periodo_inicio": "2026-01-01",
+            "periodo_fim": "2026-02-28",
         },
     )
 
-    assert _ids(resposta) == {
-        designacoes_publicadas["jan"].pk,
-        designacoes_publicadas["sem_fim"].pk,
-    }
+    assert _ids(resposta) == {designacoes_publicadas["jan"].pk}
 
 
 @pytest.mark.django_db
-def test_so_data_inicial_abre_periodo_sem_termino(
+def test_periodo_fechado_exclui_designacao_que_so_cruza_o_intervalo(
     auth_client, designacoes_publicadas
 ):
-    """Só a data inicial: designações em curso a partir dela."""
+    """Designação que começa antes do período não entra."""
     resposta = auth_client.get(
-        URL_DESIGNACOES, {"periodo_inicio": "2026-02-01"}
+        URL_DESIGNACOES,
+        {"periodo_inicio": "2026-01-15", "periodo_fim": "2026-03-31"},
     )
 
-    assert _ids(resposta) == {
-        designacoes_publicadas["mar"].pk,
-        designacoes_publicadas["sem_fim"].pk,
-    }
+    assert _ids(resposta) == {designacoes_publicadas["mar"].pk}
+
+
+@pytest.mark.django_db
+def test_so_data_inicial_traz_designacoes_ate_ulterior_deliberacao(
+    auth_client, designacoes_publicadas
+):
+    """Só a data inicial: designações sem término iniciadas a partir dela."""
+    resposta = auth_client.get(
+        URL_DESIGNACOES, {"periodo_inicio": "2026-01-01"}
+    )
+
+    assert _ids(resposta) == {designacoes_publicadas["sem_fim_fev"].pk}
 
 
 @pytest.mark.django_db
 def test_so_data_final(auth_client, designacoes_publicadas):
-    """Só a data final: designações iniciadas até ela."""
-    resposta = auth_client.get(URL_DESIGNACOES, {"periodo_fim": "2025-12-31"})
+    """Só a data final: designações de período fechado encerradas até ela."""
+    resposta = auth_client.get(URL_DESIGNACOES, {"periodo_fim": "2026-02-28"})
 
-    assert _ids(resposta) == {designacoes_publicadas["sem_fim"].pk}
+    assert _ids(resposta) == {designacoes_publicadas["jan"].pk}
 
 
 @pytest.mark.django_db
@@ -439,16 +451,24 @@ def test_periodo_nao_restringe_os_que_aguardam_publicacao(
         URL_DESIGNACOES,
         {
             "situacao_doc": "PUBLICADO,NAO_PUBLICADO",
-            "periodo_inicio": "2026-03-10",
-            "periodo_fim": "2026-03-20",
+            "periodo_inicio": "2026-03-01",
+            "periodo_fim": "2026-03-31",
         },
     )
 
-    assert _ids(resposta) == {
-        designacoes_publicadas["mar"].pk,
-        designacoes_publicadas["sem_fim"].pk,
-        aguardando.pk,
-    }
+    assert _ids(resposta) == {designacoes_publicadas["mar"].pk, aguardando.pk}
+
+
+@pytest.mark.django_db
+def test_data_final_anterior_a_inicial_responde_400(auth_client):
+    """A data final não pode ser anterior à data inicial."""
+    resposta = auth_client.get(
+        URL_DESIGNACOES,
+        {"periodo_inicio": "2026-03-01", "periodo_fim": "2026-02-28"},
+    )
+
+    assert resposta.status_code == 400
+    assert "periodo_fim" in resposta.data
 
 
 @pytest.mark.django_db
@@ -458,6 +478,63 @@ def test_periodo_invalido_responde_400(auth_client):
 
     assert resposta.status_code == 400
     assert "periodo_inicio" in resposta.data
+
+
+# ── Cargos do filtro ────────────────────────────────────────────────────────
+
+
+@pytest.mark.django_db
+def test_cargos_exige_autenticacao():
+    """Sem token, os cargos não são listados."""
+    assert APIClient().get(URL_CARGOS).status_code == 401
+
+
+@pytest.mark.django_db
+def test_cargos_traz_ativos_e_inativos_usados_em_designacoes(auth_client):
+    """Inativos vêm com ``ativo`` falso; extintos e não usados ficam fora."""
+    criar_cargo_base(
+        codigo_cargo="99001",
+        descricao_completa="Diretor de Escola",
+        descricao_resumida="Diretor",
+    )
+    criar_cargo_base(
+        codigo_cargo="99002",
+        descricao_completa="Coordenador de CEU",
+        descricao_resumida="Coordenador de CEU",
+        status=CargoBase.Status.INATIVO,
+    )
+    criar_cargo_base(
+        codigo_cargo="99003",
+        descricao_completa="Cargo extinto",
+        descricao_resumida="Extinto",
+        status=CargoBase.Status.EXTINTO,
+    )
+    criar_cargo_base(
+        codigo_cargo="99004",
+        descricao_completa="Fora da designação",
+        descricao_resumida="Fora",
+        utilizado_para_designacoes=False,
+    )
+
+    resposta = auth_client.get(URL_CARGOS)
+
+    assert resposta.status_code == 200
+    # O banco de teste já traz cargos base das migrações: confere só os criados.
+    criados = [
+        cargo for cargo in resposta.data if cargo["codigoCargo"] >= 99001
+    ]
+    assert criados == [
+        {
+            "codigoCargo": 99002,
+            "nomeCargo": "Coordenador de CEU",
+            "ativo": False,
+        },
+        {
+            "codigoCargo": 99001,
+            "nomeCargo": "Diretor de Escola",
+            "ativo": True,
+        },
+    ]
 
 
 # ── Relatório de cessações ──────────────────────────────────────────────────
@@ -578,7 +655,11 @@ def test_filtros_da_cessacao_leem_a_designacao_e_o_proprio_ato(auth_client):
         {"cargo": "3379"},
         {"numero_sei": "SEI-CESS"},
         {"situacao_doc": "PUBLICADO"},
-        {"situacao_doc": "PUBLICADO", "periodo_inicio": "2026-06-01"},
+        {
+            "situacao_doc": "PUBLICADO",
+            "periodo_inicio": "2026-01-01",
+            "periodo_fim": "2026-12-31",
+        },
     ]:
         resposta = auth_client.get(URL_CESSACOES, parametros)
         assert _ids(resposta) == {alvo.pk}, parametros

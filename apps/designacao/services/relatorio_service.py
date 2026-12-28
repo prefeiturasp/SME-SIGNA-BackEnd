@@ -27,6 +27,7 @@ from apps.designacao.models.ato_administrativo import AtoAdministrativo
 from apps.designacao.services.historico_designacao_service import (
     _descricao_do_cargo,
 )
+from apps.gestao.models.cargo_base import CargoBase
 from apps.gestao.models.unidade import Unidade
 
 MENSAGEM_SEM_FILTRO = "Informe ao menos um filtro para gerar o relatório."
@@ -102,6 +103,31 @@ def _tipo_da_unidade(caminho_detalhe: str) -> Coalesce:
 
 class RelatorioService:
     """Consultas dos relatórios de designação e de cessação de cargo."""
+
+    @staticmethod
+    def cargos() -> list[dict]:
+        """Cargos base usados em designações, para o filtro "Cargo".
+
+        Traz os ativos e os inativos: os inativos aparecem na tela
+        desabilitados, sem permitir marcação. Cargos extintos ficam fora.
+
+        Returns:
+            list[dict]: ``codigoCargo``, ``nomeCargo`` e ``ativo`` de cada
+            cargo, ordenados pela descrição resumida.
+
+        """
+        cargos = CargoBase.objects.filter(
+            utilizado_para_designacoes=True,
+            status__in=[CargoBase.Status.ATIVO, CargoBase.Status.INATIVO],
+        ).order_by("descricao_resumida")
+        return [
+            {
+                "codigoCargo": int(cargo.codigo_cargo),
+                "nomeCargo": cargo.descricao_completa,
+                "ativo": cargo.status == CargoBase.Status.ATIVO,
+            }
+            for cargo in cargos
+        ]
 
     @staticmethod
     def _base(tipo: str, caminho_designacao: str) -> QuerySet:
