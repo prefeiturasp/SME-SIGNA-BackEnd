@@ -9,7 +9,9 @@ Cada alteração feita pela tela "Edição de remetentes" vira uma
 `RemetenteVersao`, com período de vigência opcional. Os dados vigentes
 numa data são os da versão mais recente que cobre essa data; sem versão,
 valem os dados do próprio remetente. Assim, ao fim de um período
-temporário, os dados voltam sozinhos aos que valiam antes.
+temporário, os dados voltam sozinhos aos que valiam antes. O período pode
+ter um motivo (férias, licença...), da mesma lista de impedimentos usada
+na designação.
 """
 
 from datetime import date
@@ -126,6 +128,14 @@ class RemetenteVersao(DadosDoRemetente):
     )
     data_inicio = models.DateField("Início da vigência")
     data_fim = models.DateField("Fim da vigência", null=True, blank=True)
+    motivo = models.ForeignKey(
+        "designacao.ImpedimentoSubstituicao",
+        verbose_name="Motivo do período",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
     responsavel = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

@@ -1,7 +1,7 @@
 """Views para a API de remetentes.
 
-Fornece endpoints para a listagem, a consulta e a edição dos remetentes
-(quem assina as portarias).
+Fornece endpoints para a listagem, a consulta, a edição e o histórico de
+alterações dos remetentes (quem assina as portarias).
 """
 
 from typing import Any
@@ -13,6 +13,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.gestao.api.serializers.remetente_serializer import (
+    AlteracaoRemetenteSerializer,
     RemetenteReadSerializer,
     RemetenteWriteSerializer,
 )
@@ -73,3 +74,26 @@ class RemetenteViewSet(
         )
 
         return Response(RemetenteReadSerializer(remetente).data)
+
+    @extend_schema(responses={200: AlteracaoRemetenteSerializer(many=True)})
+    def historico(
+        self, request: Request, *args: Any, **kwargs: Any
+    ) -> Response:
+        """Lista as alterações feitas nos dados do remetente.
+
+        Uma linha por campo alterado e outra para o período de vigência,
+        quando informado, da mais recente para a mais antiga.
+
+        Args:
+            request: Requisição HTTP.
+            *args: Argumentos posicionais adicionais.
+            **kwargs: Argumentos nomeados adicionais.
+
+        Returns:
+            Response: Linhas do histórico.
+
+        """
+        alteracoes = RemetenteService.historico(self.get_object())
+        return Response(
+            AlteracaoRemetenteSerializer(alteracoes, many=True).data
+        )

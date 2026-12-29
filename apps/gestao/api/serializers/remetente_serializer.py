@@ -1,7 +1,8 @@
 """Serializadores de remetente.
 
 Define o payload de leitura da listagem e da consulta de remetentes, com
-os dados vigentes hoje, e o payload da edição.
+os dados vigentes hoje, o payload da edição e as linhas do histórico de
+alterações.
 """
 
 from typing import Any
@@ -55,7 +56,8 @@ class RemetenteWriteSerializer(serializers.ModelSerializer):
 
     O período de vigência é opcional: sem ele, a alteração vale por tempo
     indeterminado; com ele, os dados voltam aos anteriores após a data
-    final.
+    final. O motivo (lista de impedimentos da designação) só é aceito junto
+    com o período.
     """
 
     data_inicio = serializers.DateField(required=False, allow_null=True)
@@ -63,7 +65,12 @@ class RemetenteWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = RemetenteVersao
-        fields = [*Remetente.CAMPOS_EDITAVEIS, "data_inicio", "data_fim"]
+        fields = [
+            *Remetente.CAMPOS_EDITAVEIS,
+            "data_inicio",
+            "data_fim",
+            "motivo",
+        ]
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         """Valida o período de vigência.
@@ -75,11 +82,17 @@ class RemetenteWriteSerializer(serializers.ModelSerializer):
             dict: Dados validados.
 
         Raises:
-            ValidationError: Período incompleto, invertido ou já encerrado.
+            ValidationError: Período incompleto, invertido ou já encerrado,
+                ou motivo sem período.
 
         """
         data_inicio = attrs.get("data_inicio")
         data_fim = attrs.get("data_fim")
+
+        if attrs.get("motivo") and not (data_inicio or data_fim):
+            raise serializers.ValidationError(
+                {"motivo": "Informe o período de vigência do motivo."}
+            )
 
         if bool(data_inicio) != bool(data_fim):
             raise serializers.ValidationError(
@@ -107,3 +120,12 @@ class RemetenteWriteSerializer(serializers.ModelSerializer):
                 )
 
         return attrs
+
+
+class AlteracaoRemetenteSerializer(serializers.Serializer):
+    """Linha do histórico de alterações do remetente."""
+
+    data_alteracao = serializers.DateTimeField(read_only=True)
+    alteracao = serializers.CharField(read_only=True)
+    detalhe = serializers.CharField(read_only=True, allow_null=True)
+    responsavel = serializers.CharField(read_only=True, allow_null=True)
