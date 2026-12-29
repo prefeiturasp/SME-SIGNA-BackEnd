@@ -86,4 +86,9 @@ urlpatterns = [
         ),
         name="remetentes-detail",
     ),
+    path(
+        "remetentes/<int:pk>/historico/",
+        RemetenteViewSet.as_view({"get": "historico"}),
+        name="remetentes-historico",
+    ),
 ]
