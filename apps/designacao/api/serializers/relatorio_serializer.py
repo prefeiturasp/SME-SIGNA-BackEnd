@@ -6,6 +6,7 @@ sai sempre nulo: o título para provimento do cargo ainda não é gravado na
 designação.
 """
 
+from collections.abc import Collection
 from typing import Any
 
 from django.http import QueryDict
@@ -150,6 +151,38 @@ class RelatorioCessacaoSerializer(RelatorioDesignacaoSerializer):
         return obj.ato_pai.designacao_detalhe
 
 
+def filtros_do_corpo(dados: Any, ignorar: Collection[str] = ()) -> QueryDict:
+    """Converte os filtros enviados num corpo JSON para o formato da consulta.
+
+    Listas podem vir separadas por vírgula (como na query string) ou como
+    lista JSON. Usado pela consulta via POST e pela exportação, que recebem
+    os filtros no corpo para não estourar o tamanho da URL.
+
+    Args:
+        dados: Corpo da requisição.
+        ignorar: Campos do corpo que não são filtros.
+
+    Returns:
+        QueryDict: Filtros no formato lido por ``RelatorioService``.
+
+    Raises:
+        ValidationError: Corpo que não é um objeto JSON.
+
+    """
+    if not hasattr(dados, "items"):
+        raise serializers.ValidationError(
+            {"detail": "Envie os filtros como um objeto JSON."}
+        )
+    filtros = QueryDict(mutable=True)
+    for nome, valor in dados.items():
+        if nome in ignorar or valor is None:
+            continue
+        if isinstance(valor, list):
+            valor = ",".join(str(item) for item in valor)
+        filtros[nome] = str(valor)
+    return filtros
+
+
 class RelatorioExportarSerializer(serializers.Serializer):
     """Corpo da exportação do relatório para Excel.
 
@@ -192,20 +225,10 @@ class RelatorioExportarSerializer(serializers.Serializer):
         return attrs
 
     def filtros(self) -> QueryDict:
-        """Filtros do relatório enviados no corpo.
-
-        Listas podem vir separadas por vírgula (como na query string da
-        consulta) ou como lista JSON.
+        """Filtros do relatório enviados no corpo, sem ``tipo`` e ``colunas``.
 
         Returns:
             QueryDict: Filtros no formato lido por ``RelatorioService``.
 
         """
-        filtros = QueryDict(mutable=True)
-        for nome, valor in self.initial_data.items():
-            if nome in self.fields or valor is None:
-                continue
-            if isinstance(valor, list):
-                valor = ",".join(str(item) for item in valor)
-            filtros[nome] = str(valor)
-        return filtros
+        return filtros_do_corpo(self.initial_data, ignorar=self.fields)
