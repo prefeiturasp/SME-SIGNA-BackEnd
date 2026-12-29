@@ -22,6 +22,7 @@ from apps.designacao.api.serializers.relatorio_serializer import (
     RelatorioCessacaoSerializer,
     RelatorioDesignacaoSerializer,
     RelatorioExportarSerializer,
+    filtros_do_corpo,
 )
 from apps.designacao.services.relatorio_excel_service import (
     RelatorioExcelService,
@@ -86,6 +87,13 @@ _PARAMETROS_COMUNS = [
 ]
 
 
+_DESCRICAO_POST = (
+    "Mesma consulta do GET, com os filtros num corpo JSON (listas "
+    "separadas por vírgula ou como lista JSON). Use quando a lista de "
+    "filtros for grande demais para a URL (por exemplo, muitas unidades)."
+)
+
+
 class RelatorioCargosView(APIView):
     """Opções do filtro "Cargo" dos relatórios."""
 
@@ -142,6 +150,28 @@ class RelatorioDesignacaoView(APIView):
             RelatorioDesignacaoSerializer(designacoes, many=True).data
         )
 
+    @extend_schema(
+        request=OpenApiTypes.OBJECT,
+        responses=RelatorioDesignacaoSerializer(many=True),
+        description=_DESCRICAO_POST,
+    )
+    def post(self, request: Request) -> Response:
+        """Mesma consulta do GET, com os filtros no corpo JSON.
+
+        Args:
+            request: Requisição com os filtros no corpo.
+
+        Returns:
+            Response: Linhas do relatório.
+
+        """
+        designacoes = RelatorioService.designacoes(
+            filtros_do_corpo(request.data)
+        )
+        return Response(
+            RelatorioDesignacaoSerializer(designacoes, many=True).data
+        )
+
 
 class RelatorioCessacaoView(APIView):
     """Relatório de cessações de cargo."""
@@ -173,6 +203,24 @@ class RelatorioCessacaoView(APIView):
 
         """
         cessacoes = RelatorioService.cessacoes(request.query_params)
+        return Response(RelatorioCessacaoSerializer(cessacoes, many=True).data)
+
+    @extend_schema(
+        request=OpenApiTypes.OBJECT,
+        responses=RelatorioCessacaoSerializer(many=True),
+        description=_DESCRICAO_POST,
+    )
+    def post(self, request: Request) -> Response:
+        """Mesma consulta do GET, com os filtros no corpo JSON.
+
+        Args:
+            request: Requisição com os filtros no corpo.
+
+        Returns:
+            Response: Linhas do relatório.
+
+        """
+        cessacoes = RelatorioService.cessacoes(filtros_do_corpo(request.data))
         return Response(RelatorioCessacaoSerializer(cessacoes, many=True).data)
 
 

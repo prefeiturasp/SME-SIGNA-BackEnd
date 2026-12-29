@@ -666,3 +666,75 @@ def test_filtros_da_cessacao_leem_a_designacao_e_o_proprio_ato(auth_client):
 
     resposta = auth_client.get(URL_CESSACOES, {"numero_sei": "SEI-DESIG"})
     assert resposta.data == []
+
+
+# ── Consulta via POST (filtros no corpo) ────────────────────────────────────
+
+
+@pytest.mark.django_db
+def test_post_aceita_os_filtros_no_corpo(auth_client):
+    """Listas separadas por vírgula ou como lista JSON dão o mesmo resultado."""
+    a = _designacao(ue="019453")
+    b = _designacao(ue="94765")
+    _designacao(ue="000001")
+
+    por_virgula = auth_client.post(
+        URL_DESIGNACOES, {"ue": "19453,094765"}, format="json"
+    )
+    por_lista = auth_client.post(
+        URL_DESIGNACOES, {"ue": ["19453", "094765"]}, format="json"
+    )
+
+    assert por_virgula.status_code == 200
+    assert _ids(por_virgula) == _ids(por_lista) == {a.pk, b.pk}
+
+
+@pytest.mark.django_db
+def test_post_aceita_lista_grande_de_unidades(auth_client):
+    """Milhares de códigos de UE, que estourariam a URL do GET."""
+    alvo = _designacao(ue="019453")
+    codigos = [f"{codigo:06d}" for codigo in range(200000, 205000)]
+
+    resposta = auth_client.post(
+        URL_DESIGNACOES,
+        {"ue": ",".join([*codigos, "019453"]), "situacao_doc": None},
+        format="json",
+    )
+
+    assert resposta.status_code == 200
+    assert _ids(resposta) == {alvo.pk}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", [URL_DESIGNACOES, URL_CESSACOES])
+def test_post_exige_ao_menos_um_filtro(auth_client, url):
+    """Corpo sem filtro preenchido responde 400, como no GET."""
+    resposta = auth_client.post(url, {"dre": ""}, format="json")
+
+    assert resposta.status_code == 400
+    assert resposta.data["detail"] == (
+        "Informe ao menos um filtro para gerar o relatório."
+    )
+
+
+@pytest.mark.django_db
+def test_post_recusa_corpo_que_nao_e_objeto(auth_client):
+    """Corpo JSON que não é um objeto responde 400."""
+    resposta = auth_client.post(URL_DESIGNACOES, ["dre"], format="json")
+
+    assert resposta.status_code == 400
+    assert "detail" in resposta.data
+
+
+@pytest.mark.django_db
+def test_post_da_cessacao_aplica_os_filtros(auth_client):
+    """A consulta de cessações via POST usa os mesmos filtros do GET."""
+    alvo = criar_ato_cessacao(_designacao(ue="019453"))
+    criar_ato_cessacao(_designacao(ue="000001"))
+
+    resposta = auth_client.post(
+        URL_CESSACOES, {"ue": ["19453"]}, format="json"
+    )
+
+    assert resposta.status_code == 200
+    assert _ids(resposta) == {alvo.pk}
